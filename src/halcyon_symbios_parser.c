@@ -635,7 +635,15 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 			sample.bearing = heading;
 			if (callback) callback(DC_SAMPLE_BEARING, &sample, userdata);
 		} else if (type == ID_TRIM) {
-			int DC_ATTR_UNUSED trim = (signed int) data[offset + 2];
+			/* Submersion patch (Symbios trim): a signed byte in degrees,
+			 * positive head up. The read goes through signed char: data is
+			 * unsigned, so a plain int cast would turn -13 into 243. A value
+			 * past vertical is not an angle and is not reported. */
+			int trim = (signed char) data[offset + 2];
+			if (trim >= -90 && trim <= 90) {
+				sample.trim = trim;
+				if (callback) callback(DC_SAMPLE_TRIM, &sample, userdata);
+			}
 		} else if (type == ID_GAS_CONFIG) {
 			unsigned int id = data[offset + 2];
 			unsigned int o2 = data[offset + 3];

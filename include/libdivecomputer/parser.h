@@ -56,6 +56,9 @@ typedef enum dc_sample_type_t {
 	DC_SAMPLE_BUOYANCY,
 	DC_SAMPLE_GASREMAINING,
 	DC_SAMPLE_RMV,
+	/* Submersion patch (Symbios trim): the computer's own pitch, in degrees,
+	 * positive head up, as the Halcyon Symbios logs it. */
+	DC_SAMPLE_TRIM,
 } dc_sample_type_t;
 
 typedef enum dc_field_type_t {
@@ -314,6 +317,8 @@ typedef union dc_sample_value_t {
 	double buoyancy; /* Kilograms, negative is heavy */
 	unsigned int gasremaining; /* Percent */
 	double rmv; /* Litres per minute */
+	/* Submersion patch (Symbios trim): see DC_SAMPLE_TRIM. */
+	double trim; /* Degrees, positive head up */
 } dc_sample_value_t;
 
 typedef struct dc_parser_t dc_parser_t;
