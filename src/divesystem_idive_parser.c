@@ -30,6 +30,7 @@
 
 #define ISIX3M(model) ((model) >= 0x21)
 #define ISIX3M2(model) ((model) >= 0x60 && (model) < 0x1000)
+#define ISIDIVE2(model) ((model) >= 0x80 && (model) < 0x90)
 
 #define APOSFW(firmware,cmp,major,minor,patch) \
 	(((firmware) / 1000) cmp ((major) * 10000 + (minor) * 100 + (patch)))
@@ -329,6 +330,16 @@ divesystem_idive_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, 
 			} else {
 				*((double *) value) = array_uint16_le (data + 11) / 1000.0;
 			}
+			break;
+		case DC_FIELD_TEMPERATURE_MINIMUM:
+			if (!ISIDIVE2(parser->model))
+				return DC_STATUS_UNSUPPORTED;
+			*((double *) value) = (signed char) data[52];
+			break;
+		case DC_FIELD_TEMPERATURE_MAXIMUM:
+			if (!ISIDIVE2(parser->model))
+				return DC_STATUS_UNSUPPORTED;
+			*((double *) value) = (signed char) data[53];
 			break;
 		case DC_FIELD_SALINITY:
 			water->type = data[34] == 0 ? DC_WATER_SALT : DC_WATER_FRESH;
