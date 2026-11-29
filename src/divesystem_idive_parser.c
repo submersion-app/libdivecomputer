@@ -31,6 +31,9 @@
 #define ISIX3M(model) ((model) >= 0x21)
 #define ISIX3M2(model) ((model) >= 0x60 && (model) < 0x1000)
 
+#define APOSFW(firmware,cmp,major,minor,patch) \
+	(((firmware) / 1000) cmp ((major) * 10000 + (minor) * 100 + (patch)))
+
 #define SZ_HEADER_IDIVE 0x32
 #define SZ_SAMPLE_IDIVE 0x2A
 #define SZ_HEADER_IX3M  0x36
@@ -274,6 +277,13 @@ divesystem_idive_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, 
 			return rc;
 	}
 
+	unsigned int firmware = 0;
+	if (ISIX3M(parser->model)) {
+		firmware = array_uint32_le(data + 0x2A);
+	} else {
+		firmware = array_uint32_le(data + 0x2E);
+	}
+
 	dc_gasmix_t *gasmix = (dc_gasmix_t *) value;
 	dc_tank_t *tank = (dc_tank_t *) value;
 	dc_salinity_t *water = (dc_salinity_t *) value;
@@ -286,6 +296,11 @@ divesystem_idive_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, 
 			break;
 		case DC_FIELD_MAXDEPTH:
 			*((double *) value) = parser->maxdepth / 10.0;
+			break;
+		case DC_FIELD_AVGDEPTH:
+			if (!ISIX3M(parser->model) || APOSFW(firmware, <, 4, 0, 38))
+				return DC_STATUS_UNSUPPORTED;
+			*((double *) value) = array_uint16_le (data + 49) / 100.0;
 			break;
 		case DC_FIELD_GASMIX_COUNT:
 			*((unsigned int *) value) = parser->ngasmixes;
