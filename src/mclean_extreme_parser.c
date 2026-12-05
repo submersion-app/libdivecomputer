@@ -208,6 +208,9 @@ mclean_extreme_parser_get_field(dc_parser_t *abstract, dc_field_type_t type, uns
 			*((unsigned int *)value) = parser->ngasmixes;
 			break;
 		case DC_FIELD_GASMIX:
+			/* Submersion patch (McLean diluent): no gas past the list. */
+			if (flags >= parser->ngasmixes)
+				return DC_STATUS_INVALIDARGS;
 			/* Submersion patch (McLean diluent): a gas breathed on the loop
 			 * is the diluent, even if the diver later breathed it open
 			 * circuit. */
