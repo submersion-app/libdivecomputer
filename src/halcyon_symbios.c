@@ -354,11 +354,14 @@ halcyon_symbios_download (halcyon_symbios_device_t *device, dc_event_progress_t 
 		/* Submersion patch (Symbios lost ACK): a copy of the previous
 		 * block. In answer to our NAK it means the device never got the
 		 * ACK for that block, so the NAK made it send the block again
-		 * instead of the next one: repeat the ACK. The timeout before
+		 * instead of the next one: repeat the ACK. The failure before
 		 * that NAK was already charged to the retry budget. Without a
 		 * NAK it is the echo of an earlier NAK whose block arrived late
 		 * and was already ACKed: drop it, since a second ACK would put
-		 * the device a block ahead. */
+		 * the device a block ahead. ACKs carry no block number, so an
+		 * ACK that was only slow, and reached the device after our NAK,
+		 * looks the same as a lost one; the device then ends up a block
+		 * ahead and the last ACK of the file finds it idle. */
 		if (nbytes != 0 && seqnum == ((counter - 1) & 0x7FFF)) {
 			if (nak) {
 				WARNING (abstract->context, "Received block %04x again; repeating its ACK.", seqnum);
@@ -369,7 +372,7 @@ halcyon_symbios_download (halcyon_symbios_device_t *device, dc_event_progress_t 
 				}
 			} else {
 				if (nretries++ >= MAXRETRIES) {
-					ERROR (abstract->context, "Reached the maximum number of retries.");
+					ERROR (abstract->context, "Reached the maximum number of retries (block %04x repeated).", seqnum);
 					status = DC_STATUS_PROTOCOL;
 					goto error_exit;
 				}
