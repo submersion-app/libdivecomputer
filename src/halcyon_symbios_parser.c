@@ -378,6 +378,7 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 	unsigned int have_depth = 0;
 	unsigned int have_gasmix = 0;
 	unsigned int have_gaslist = 0;
+	unsigned int listall = 0;
 
 	unsigned int time = 0;
 	unsigned int offset = 0;
@@ -431,6 +432,7 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 				ngasmixes = nskipped;
 				nskipped = 0;
 				have_gasmix = 1;
+				listall = 1;
 			}
 			have_gaslist = 1;
 		}
@@ -704,7 +706,8 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 			// open circuit dive, is kept aside rather than listed. A record
 			// after the first depth record is a gas switch, and always
 			// lists its gas, so a gas the diver breathed is never dropped.
-			unsigned int skip = !have_depth &&
+			// Once the fallback has listed every slot, nothing is kept aside.
+			unsigned int skip = !have_depth && !listall &&
 				(!enabled || (ISDILUENT(id) && NODILUENT(divemode)));
 			if (skip && (o2 != 0 || he != 0)) {
 				if (nskipped < NGASMIXES &&
