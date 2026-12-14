@@ -377,7 +377,7 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 	unsigned int have_time = 0;
 	unsigned int have_depth = 0;
 	unsigned int have_gasmix = 0;
-	unsigned int have_gaslist = 0;
+	unsigned int have_listed = 0;
 	unsigned int listall = 0;
 
 	unsigned int time = 0;
@@ -421,20 +421,23 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 			have_time = 1;
 		}
 
-		// The gas list is complete once a record needs it. A list with no
-		// slot turned on means the flag is not in use: list every slot, as
-		// before the flag was read.
-		if (!have_gaslist && (type == ID_DEPTH || type == ID_GAS_TRANSMITTER)) {
-			if (ngasmixes == 0 && nskipped != 0) {
-				for (unsigned int i = 0; i < nskipped; ++i) {
-					gasmix[i] = skipped[i];
-				}
-				ngasmixes = nskipped;
-				nskipped = 0;
-				have_gasmix = 1;
-				listall = 1;
+		// A gas list with slots kept aside but none turned on means the flag
+		// is not in use: once a record needs the list, list every slot, as
+		// before the flag was read, and keep nothing aside from then on.
+		if ((type == ID_DEPTH || type == ID_GAS_TRANSMITTER) &&
+			!have_listed && nskipped != 0) {
+			if (ngasmixes + nskipped > NGASMIXES) {
+				ERROR (abstract->context, "Maximum number of gas mixes reached.");
+				return DC_STATUS_NOMEMORY;
 			}
-			have_gaslist = 1;
+			for (unsigned int i = 0; i < nskipped; ++i) {
+				gasmix[ngasmixes + i] = skipped[i];
+			}
+			ngasmixes += nskipped;
+			nskipped = 0;
+			have_gasmix = 1;
+			have_listed = 1;
+			listall = 1;
 		}
 
 		if (type == ID_LOG_VERSION) {
@@ -704,9 +707,10 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 			// programmed slot, with a non-zero byte at offset 5 on the slots
 			// the diver turned on. A slot that is off, or a diluent on an
 			// open circuit dive, is kept aside rather than listed. A record
-			// after the first depth record is a gas switch, and always
-			// lists its gas, so a gas the diver breathed is never dropped.
-			// Once the fallback has listed every slot, nothing is kept aside.
+			// after the first depth record always lists its gas, and for a
+			// slot kept aside it is also a gas switch, so a gas the diver
+			// breathed is never dropped. Once the fallback has listed every
+			// slot, nothing is kept aside.
 			unsigned int skip = !have_depth && !listall &&
 				(!enabled || (ISDILUENT(id) && NODILUENT(divemode)));
 			if (skip && (o2 != 0 || he != 0)) {
@@ -734,6 +738,7 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 					gasmix[ngasmixes].helium = he;
 					ngasmixes++;
 					have_gasmix = 1;
+					have_listed = 1;
 					// A switch to a slot that was kept aside. Any other slot
 					// seen for the first time is listed, as before.
 					if (have_depth &&
