@@ -72,13 +72,13 @@
 #define GAUGE     4
 
 #define NGASMIXES 10
+#define NTANKS    10
 
 // The gas list has a slot per programmed gas: GAS1 to GAS5 in slots 0 to 4,
 // then DIL1 to DIL3. A diluent only belongs to a dive on the loop.
 #define NGASES_OC 5
 #define ISDILUENT(id) ((id) >= NGASES_OC)
 #define NODILUENT(mode) ((mode) == OC || (mode) == SIDEMOUNT || (mode) == GAUGE)
-#define NTANKS    10
 
 #define TRANSMITTER_ID (1u << 16)
 
@@ -463,6 +463,16 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 			sample.gasmix = idx;
 			if (callback) callback(DC_SAMPLE_GASMIX, &sample, userdata);
 		} else if (type == ID_DEPTH) {
+			// A list with no slot turned on means the flag is not in use:
+			// list every slot, as before the flag was read.
+			if (!have_depth && ngasmixes == 0 && nskipped != 0) {
+				for (unsigned int i = 0; i < nskipped; ++i) {
+					gasmix[i] = skipped[i];
+				}
+				ngasmixes = nskipped;
+				nskipped = 0;
+				have_gasmix = 1;
+			}
 			unsigned int depth = array_uint16_le (data + offset + 2);
 			if (maxdepth < depth)
 				maxdepth = depth;
