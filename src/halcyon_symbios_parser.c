@@ -116,6 +116,7 @@ typedef struct halcyon_symbios_parser_t {
 } halcyon_symbios_parser_t;
 
 static dc_status_t halcyon_symbios_parser_get_datetime (dc_parser_t *abstract, dc_datetime_t *datetime);
+static unsigned int halcyon_symbios_find_gasmix (const halcyon_symbios_gasmix_t gasmix[], unsigned int count, unsigned int id);
 static dc_status_t halcyon_symbios_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, unsigned int flags, void *value);
 static dc_status_t halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callback_t callback, void *userdata);
 
@@ -306,6 +307,19 @@ halcyon_symbios_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, u
 	return DC_STATUS_SUCCESS;
 }
 
+// The index of the gas with slot [id] in [gasmix], or [count] if none.
+static unsigned int
+halcyon_symbios_find_gasmix (const halcyon_symbios_gasmix_t gasmix[], unsigned int count, unsigned int id)
+{
+	unsigned int idx = 0;
+	while (idx < count) {
+		if (gasmix[idx].id == id)
+			break;
+		idx++;
+	}
+	return idx;
+}
+
 static dc_status_t
 halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callback_t callback, void *userdata)
 {
@@ -363,6 +377,7 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 	unsigned int have_time = 0;
 	unsigned int have_depth = 0;
 	unsigned int have_gasmix = 0;
+	unsigned int have_gaslist = 0;
 
 	unsigned int time = 0;
 	unsigned int offset = 0;
@@ -403,6 +418,21 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 			sample.time = time * 1000;
 			if (callback) callback(DC_SAMPLE_TIME, &sample, userdata);
 			have_time = 1;
+		}
+
+		// The gas list is complete once a record needs it. A list with no
+		// slot turned on means the flag is not in use: list every slot, as
+		// before the flag was read.
+		if (!have_gaslist && (type == ID_DEPTH || type == ID_GAS_TRANSMITTER)) {
+			if (ngasmixes == 0 && nskipped != 0) {
+				for (unsigned int i = 0; i < nskipped; ++i) {
+					gasmix[i] = skipped[i];
+				}
+				ngasmixes = nskipped;
+				nskipped = 0;
+				have_gasmix = 1;
+			}
+			have_gaslist = 1;
 		}
 
 		if (type == ID_LOG_VERSION) {
@@ -463,16 +493,6 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 			sample.gasmix = idx;
 			if (callback) callback(DC_SAMPLE_GASMIX, &sample, userdata);
 		} else if (type == ID_DEPTH) {
-			// A list with no slot turned on means the flag is not in use:
-			// list every slot, as before the flag was read.
-			if (!have_depth && ngasmixes == 0 && nskipped != 0) {
-				for (unsigned int i = 0; i < nskipped; ++i) {
-					gasmix[i] = skipped[i];
-				}
-				ngasmixes = nskipped;
-				nskipped = 0;
-				have_gasmix = 1;
-			}
 			unsigned int depth = array_uint16_le (data + offset + 2);
 			if (maxdepth < depth)
 				maxdepth = depth;
@@ -502,12 +522,7 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 				if (idx >= ngasmixes) {
 					// A slot left out of the gas list (see ID_GAS_CONFIG)
 					// joins it once a transmitter names it.
-					unsigned int i = 0;
-					while (i < nskipped) {
-						if (gas_id == skipped[i].id)
-							break;
-						i++;
-					}
+					unsigned int i = halcyon_symbios_find_gasmix (skipped, nskipped, gas_id);
 					if (i >= nskipped) {
 						ERROR (abstract->context, "Invalid gas mix id (%u).", gas_id);
 						return DC_STATUS_DATAFORMAT;
@@ -692,7 +707,8 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 			unsigned int skip = !have_depth &&
 				(!enabled || (ISDILUENT(id) && NODILUENT(divemode)));
 			if (skip && (o2 != 0 || he != 0)) {
-				if (nskipped < NGASMIXES) {
+				if (nskipped < NGASMIXES &&
+					halcyon_symbios_find_gasmix (skipped, nskipped, id) >= nskipped) {
 					skipped[nskipped].id = id;
 					skipped[nskipped].oxygen = o2;
 					skipped[nskipped].helium = he;
@@ -715,8 +731,10 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 					gasmix[ngasmixes].helium = he;
 					ngasmixes++;
 					have_gasmix = 1;
-					// A switch to a slot that was left out of the list.
-					if (have_depth) {
+					// A switch to a slot that was kept aside. Any other slot
+					// seen for the first time is listed, as before.
+					if (have_depth &&
+						halcyon_symbios_find_gasmix (skipped, nskipped, id) < nskipped) {
 						sample.gasmix = idx;
 						if (callback) callback(DC_SAMPLE_GASMIX, &sample, userdata);
 					}
