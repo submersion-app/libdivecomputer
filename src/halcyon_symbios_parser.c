@@ -367,6 +367,12 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 	unsigned int nskipped = 0;
 	halcyon_symbios_gasmix_t skipped[NGASMIXES] = {0};
 	halcyon_symbios_tank_t tank[NTANKS] = {0};
+	// The gas slot each gas transmitter tank named, to give a tank first
+	// seen before the gas list a gas once the list is known.
+	unsigned int tank_gas_id[NTANKS];
+	for (unsigned int i = 0; i < NTANKS; ++i) {
+		tank_gas_id[i] = UNDEFINED;
+	}
 	unsigned int gasmix_id_previous = UNDEFINED;
 	unsigned int gasmix_idx = DC_GASMIX_UNKNOWN;
 	unsigned int tank_id_previous = UNDEFINED;
@@ -567,6 +573,7 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 					tank[ntanks].endpressure = pressure;
 					tank[ntanks].gasmix = gasmix_idx;
 					tank[ntanks].usage = usage;
+					tank_gas_id[ntanks] = gas_id;
 					ntanks++;
 				}
 
@@ -814,6 +821,16 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 		}
 
 		offset += length;
+	}
+
+	// A gas transmitter tank first seen before the gas list was known
+	// (ahead of every gas config record) gets the gas its slot names.
+	for (unsigned int i = 0; i < ntanks; ++i) {
+		if (tank[i].gasmix == DC_GASMIX_UNKNOWN && tank_gas_id[i] != UNDEFINED) {
+			unsigned int idx = halcyon_symbios_find_gasmix (gasmix, ngasmixes, tank_gas_id[i]);
+			if (idx < ngasmixes)
+				tank[i].gasmix = idx;
+		}
 	}
 
 	parser->cached = 1;
