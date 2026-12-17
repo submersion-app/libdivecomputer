@@ -547,8 +547,12 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 					} else {
 						// The gas list is still being written and the slot's
 						// record may come later: its tank gets the gas once
-						// the log is parsed.
+						// the log is parsed. Forget the gas cached from the
+						// previous record, so the new tank is not given it and
+						// the next record looks its gas up again.
 						idx = DC_GASMIX_UNKNOWN;
+						gasmix_id_previous = UNDEFINED;
+						gasmix_idx = DC_GASMIX_UNKNOWN;
 					}
 				}
 				if (idx != DC_GASMIX_UNKNOWN) {
