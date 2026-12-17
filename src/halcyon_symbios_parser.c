@@ -367,6 +367,12 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 	unsigned int nskipped = 0;
 	halcyon_symbios_gasmix_t skipped[NGASMIXES] = {0};
 	halcyon_symbios_tank_t tank[NTANKS] = {0};
+	// The gas slot each gas transmitter tank named, to give a tank first
+	// seen before the gas list a gas once the list is known.
+	unsigned int tank_gas_id[NTANKS];
+	for (unsigned int i = 0; i < NTANKS; ++i) {
+		tank_gas_id[i] = UNDEFINED;
+	}
 	unsigned int gasmix_id_previous = UNDEFINED;
 	unsigned int gasmix_idx = DC_GASMIX_UNKNOWN;
 	unsigned int tank_id_previous = UNDEFINED;
@@ -528,21 +534,33 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 					// A slot left out of the gas list (see ID_GAS_CONFIG)
 					// joins it once a transmitter names it.
 					unsigned int i = halcyon_symbios_find_gasmix (skipped, nskipped, gas_id);
-					if (i >= nskipped) {
+					if (i < nskipped) {
+						if (ngasmixes >= NGASMIXES) {
+							ERROR (abstract->context, "Maximum number of gas mixes reached.");
+							return DC_STATUS_NOMEMORY;
+						}
+						gasmix[ngasmixes] = skipped[i];
+						ngasmixes++;
+					} else if (have_depth) {
 						ERROR (abstract->context, "Invalid gas mix id (%u).", gas_id);
 						return DC_STATUS_DATAFORMAT;
+					} else {
+						// The gas list is still being written and the slot's
+						// record may come later: its tank gets the gas once
+						// the log is parsed. Forget the gas cached from the
+						// previous record, so the new tank is not given it and
+						// the next record looks its gas up again.
+						idx = DC_GASMIX_UNKNOWN;
+						gasmix_id_previous = UNDEFINED;
+						gasmix_idx = DC_GASMIX_UNKNOWN;
 					}
-					if (ngasmixes >= NGASMIXES) {
-						ERROR (abstract->context, "Maximum number of gas mixes reached.");
-						return DC_STATUS_NOMEMORY;
-					}
-					gasmix[ngasmixes] = skipped[i];
-					ngasmixes++;
 				}
-				sample.gasmix = idx;
-				if (callback) callback(DC_SAMPLE_GASMIX, &sample, userdata);
-				gasmix_id_previous = gas_id;
-				gasmix_idx = idx;
+				if (idx != DC_GASMIX_UNKNOWN) {
+					sample.gasmix = idx;
+					if (callback) callback(DC_SAMPLE_GASMIX, &sample, userdata);
+					gasmix_id_previous = gas_id;
+					gasmix_idx = idx;
+				}
 			}
 
 			if (tank_id_previous != transmitter ||
@@ -567,6 +585,7 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 					tank[ntanks].endpressure = pressure;
 					tank[ntanks].gasmix = gasmix_idx;
 					tank[ntanks].usage = usage;
+					tank_gas_id[ntanks] = gas_id;
 					ntanks++;
 				}
 
@@ -814,6 +833,28 @@ halcyon_symbios_parser_samples_foreach (dc_parser_t *abstract, dc_sample_callbac
 		}
 
 		offset += length;
+	}
+
+	// A gas transmitter tank first seen before the gas list was known
+	// (ahead of every gas config record) gets the gas its slot names. A
+	// slot kept aside joins the list, as it does when a later transmitter
+	// names it.
+	for (unsigned int i = 0; i < ntanks; ++i) {
+		if (tank[i].gasmix != DC_GASMIX_UNKNOWN || tank_gas_id[i] == UNDEFINED)
+			continue;
+		unsigned int idx = halcyon_symbios_find_gasmix (gasmix, ngasmixes, tank_gas_id[i]);
+		if (idx >= ngasmixes) {
+			unsigned int k = halcyon_symbios_find_gasmix (skipped, nskipped, tank_gas_id[i]);
+			if (k >= nskipped)
+				continue;
+			if (ngasmixes >= NGASMIXES) {
+				ERROR (abstract->context, "Maximum number of gas mixes reached.");
+				return DC_STATUS_NOMEMORY;
+			}
+			gasmix[ngasmixes] = skipped[k];
+			ngasmixes++;
+		}
+		tank[i].gasmix = idx;
 	}
 
 	parser->cached = 1;
