@@ -888,8 +888,11 @@ mares_iconhd_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, unsi
 			// Submersion patch (Mares Genius GF): report the pair the dive
 			// ran on. A version 0.x header ends before it. Only the Genius
 			// layout is confirmed by real dives; the other models that share
-			// the header report no GF until a dive confirms the offset.
+			// the header report no GF until a dive confirms the offset. A
+			// gauge or freedive runs no deco model, whatever its settings.
 			if (parser->model == GENIUS && parser->logformat == 0 &&
+				parser->mode != GENIUS_GAUGE &&
+				parser->mode != GENIUS_FREEDIVE &&
 				parser->headersize >= GENIUS_GF_START + 2) {
 				unsigned int gf = array_uint16_le (p + GENIUS_GF_START);
 				unsigned int gf_low  = gf & 0x7F;
