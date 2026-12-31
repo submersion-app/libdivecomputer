@@ -191,6 +191,7 @@ struct mares_iconhd_parser_t {
 	unsigned int headersize;
 	unsigned int settings;
 	unsigned int surftime;
+	unsigned int gf;
 	unsigned int interval;
 	unsigned int samplerate;
 	unsigned int ntanks;
@@ -569,6 +570,12 @@ mares_genius_cache (mares_iconhd_parser_t *parser)
 	// stored in the settings. To detect whether the setting is available, we
 	// need to check the profile version instead of the header version.
 	unsigned int surftime = 3;
+
+	// Submersion patch (Mares Genius GF): the gradient factors in force as the
+	// dive began, or zero if there are none to read. The profile version is
+	// checked for the same reason as above: the header is written during the
+	// download, so its version says nothing about when the dive was recorded.
+	unsigned int gf = 0;
 	if (headersize + 4 <= size) {
 		// Get the profile type and version.
 		unsigned int profile_type = array_uint16_le (data + headersize);
@@ -578,6 +585,11 @@ mares_genius_cache (mares_iconhd_parser_t *parser)
 		if (profile_type == 0 &&
 			OBJVERSION(profile_major,profile_minor) >= OBJVERSION(1,0)) {
 			surftime = (settings >> 13) & 0x3F;
+
+			// Only headers from version 1.0 are long enough.
+			if (logformat == 0 && major >= 1) {
+				gf = array_uint16_le (data + GENIUS_GF_START);
+			}
 		}
 	}
 
@@ -633,6 +645,7 @@ mares_genius_cache (mares_iconhd_parser_t *parser)
 	parser->headersize = headersize;
 	parser->settings = settings;
 	parser->surftime = surftime * 60;
+	parser->gf = gf;
 	parser->interval = 5000;
 	parser->samplerate = 1;
 	parser->ntanks = ntanks;
@@ -688,6 +701,7 @@ mares_iconhd_parser_create (dc_parser_t **out, dc_context_t *context, const unsi
 	parser->headersize = 0;
 	parser->settings = 0;
 	parser->surftime = 0;
+	parser->gf = 0;
 	parser->interval = 0;
 	parser->samplerate = 0;
 	parser->ntanks = 0;
@@ -886,20 +900,21 @@ mares_iconhd_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, unsi
 			break;
 		case DC_FIELD_DECOMODEL:
 			// Submersion patch (Mares Genius GF): report the pair the dive
-			// ran on. A version 0.x header ends before it. Only the Genius
-			// layout is confirmed by real dives; the other models that share
-			// the header report no GF until a dive confirms the offset. A
-			// gauge or freedive runs no deco model, whatever its settings.
-			if (parser->model == GENIUS && parser->logformat == 0 &&
+			// began on. Only the Genius layout is confirmed by real dives;
+			// the other models that share the header report no GF until a
+			// dive confirms the offset. A gauge or freedive runs no deco
+			// model, whatever its settings.
+			if (parser->model == GENIUS &&
 				parser->mode != GENIUS_GAUGE &&
-				parser->mode != GENIUS_FREEDIVE &&
-				parser->headersize >= GENIUS_GF_START + 2) {
-				unsigned int gf = array_uint16_le (p + GENIUS_GF_START);
-				unsigned int gf_low  = gf & 0x7F;
-				unsigned int gf_high = (gf >> 7) & 0x7F;
+				parser->mode != GENIUS_FREEDIVE) {
+				unsigned int gf_low  = parser->gf & 0x7F;
+				unsigned int gf_high = (parser->gf >> 7) & 0x7F;
+				// An impossible pair is no reading, not a corrupt dive:
+				// callers drop the dive on any other error.
 				if (gf_low == 0 || gf_high > 100 || gf_low > gf_high) {
-					WARNING (abstract->context, "Invalid gradient factors (%u/%u).", gf_low, gf_high);
-					return DC_STATUS_DATAFORMAT;
+					if (parser->gf != 0)
+						WARNING (abstract->context, "Invalid gradient factors (%u/%u).", gf_low, gf_high);
+					return DC_STATUS_UNSUPPORTED;
 				}
 				decomodel->type = DC_DECOMODEL_BUHLMANN;
 				decomodel->conservatism = 0;
