@@ -113,13 +113,14 @@
 #define WATER_SALT    1
 #define WATER_EN13319 2
 
-// Submersion patch (Mares Genius GF): the Genius header holds three gradient
-// factor pairs, each a 16-bit word with GF low in bits 0-6 and GF high in
-// bits 7-13: the Main GF the diver chose (0x14), the Alternate GF (0x18), and
-// the GF the deco calculation ran on, the Main GF less the personal
-// adjustments (0x1C). Decoded from a reporter's dives (issue #5294); see
+// Submersion patch (Mares Genius GF): the Genius header holds gradient factor
+// pairs as 16-bit words, GF low in bits 0-6 and GF high in bits 7-13. This is
+// the pair in force as the dive began, repeated in the dive start record: the
+// GF the diver chose (0x14) with the personal and repetitive adjustments. The
+// similar pair at 0x1C is the one left at the end of the dive, already lowered
+// for a repetitive dive. Decoded from a reporter's dives (issue #5294); see
 // packages/libdivecomputer_plugin/patches/0019-mares-genius-gf.patch.
-#define GENIUS_GF_EFFECTIVE 0x1C
+#define GENIUS_GF_START 0xC0
 
 #define ALARM_NONE                 0
 #define ALARM_SLOW_DOWN            1
@@ -884,13 +885,13 @@ mares_iconhd_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, unsi
 			*((double *) value) = (signed short) array_uint16_le (p + parser->layout->temperature_max) / 10.0;
 			break;
 		case DC_FIELD_DECOMODEL:
-			// Submersion patch (Mares Genius GF): the effective pair is the
-			// one that set the computer's no-stop times and stops. Only the
-			// Genius layout is confirmed by real dives; the other models that
-			// share the header, and the Horizon (whose header moves by 8 bytes
-			// from 0x18), report no GF until a dive confirms the offsets.
-			if (parser->model == GENIUS && parser->logformat == 0) {
-				unsigned int gf = array_uint16_le (p + GENIUS_GF_EFFECTIVE);
+			// Submersion patch (Mares Genius GF): report the pair the dive
+			// ran on. A version 0.x header ends before it. Only the Genius
+			// layout is confirmed by real dives; the other models that share
+			// the header report no GF until a dive confirms the offset.
+			if (parser->model == GENIUS && parser->logformat == 0 &&
+				parser->headersize >= GENIUS_GF_START + 2) {
+				unsigned int gf = array_uint16_le (p + GENIUS_GF_START);
 				unsigned int gf_low  = gf & 0x7F;
 				unsigned int gf_high = (gf >> 7) & 0x7F;
 				if (gf_low == 0 || gf_high > 100 || gf_low > gf_high) {
